@@ -58,15 +58,20 @@
       window.location.href = "game.html";
     };
 
-    window.adminLogin = () => {
-      const pass = prompt("Senha ADM:");
+    window.adminLogin = async () => {
+  const pass = prompt("Senha ADM:");
+  if (!pass) return;
 
-      if (pass === "1234") {
-        window.location.href = "admin.html";
-      } else if (pass !== null) {
-        alert("Senha incorreta.");
-      }
-    };
+  const snap = await get(ref(db, "config/adminPassword"));
+  const correct = snap.val();
+
+  if (pass === correct) {
+    sessionStorage.setItem("admin", "ok");
+    window.location.href = "admin.html";
+  } else {
+    alert("Senha incorreta.");
+  }
+};
   </script>
 </body>
 </html>

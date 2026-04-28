@@ -51,8 +51,13 @@
   <script type="module">
     import { db, ref, get, set, update, onValue, remove } from "./firebase-config.js";
 
+    // 🔒 PROTEÇÃO ADM
+    if (sessionStorage.getItem("admin") !== "ok") {
+      alert("Acesso negado");
+      window.location.href = "index.html";
+    }
+
     let currentRoom = null;
-    let unsubscribeRoom = null;
 
     function getRoomCode() {
       return document.getElementById("room").value.trim().toUpperCase();
