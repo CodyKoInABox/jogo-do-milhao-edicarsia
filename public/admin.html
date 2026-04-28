@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADM - Jogo do Milhão</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="admin">
+    <section class="card">
+      <h1>Painel ADM</h1>
+
+      <input id="room" placeholder="Código da sala" />
+
+      <button class="primary" onclick="createRoom()">Criar sala</button>
+      <button onclick="loadRoom()">Carregar sala</button>
+      <button class="danger" onclick="deleteRoom()">Excluir sala</button>
+
+      <p id="admin-status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Controle do jogo</h2>
+
+      <p id="room-info">Nenhuma sala carregada</p>
+
+      <button onclick="startGame()">Iniciar jogo</button>
+      <button onclick="openAnswers()">Liberar respostas</button>
+      <button onclick="closeAnswers()">Fechar respostas</button>
+
+      <h3>Resposta correta</h3>
+
+      <div class="correct-grid">
+        <button onclick="setCorrect('A')">A</button>
+        <button onclick="setCorrect('B')">B</button>
+        <button onclick="setCorrect('C')">C</button>
+        <button onclick="setCorrect('D')">D</button>
+      </div>
+
+      <button onclick="nextQuestion()">Próxima pergunta</button>
+      <button class="danger" onclick="finishGame()">Encerrar jogo</button>
+    </section>
+
+    <section class="leaderboard">
+      <h2>Jogadores / Ranking</h2>
+      <div id="players"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { db, ref, get, set, update, onValue, remove } from "./firebase-config.js";
+
+    let currentRoom = null;
+    let unsubscribeRoom = null;
+
+    function getRoomCode() {
+      return document.getElementById("room").value.trim().toUpperCase();
+    }
+
+    window.createRoom = async () => {
+      const room = getRoomCode();
+
+      if (!room) {
+        alert("Digite o código da sala.");
+        return;
+      }
+
+      await set(ref(db, `rooms/${room}`), {
+        state: "waiting",
+        currentQuestion: 1,
+        correctAnswer: null,
+        players: {}
+      });
+
+      currentRoom = room;
+      listenRoom();
+
+      document.getElementById("admin-status").innerText = `Sala ${room} criada.`;
+    };
+
+    window.loadRoom = async () => {
+      const room = getRoomCode();
+
+      const snap = await get(ref(db, `rooms/${room}`));
+
+      if (!snap.exists()) {
+        alert("Sala não existe.");
+        return;
+      }
+
+      currentRoom = room;
+      listenRoom();
+
+      document.getElementById("admin-status").innerText = `Sala ${room} carregada.`;
+    };
+
+    window.deleteRoom = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      if (!confirm(`Excluir sala ${currentRoom}?`)) return;
+
+      await remove(ref(db, `rooms/${currentRoom}`));
+
+      alert("Sala excluída.");
+      location.reload();
+    };
+
+    window.startGame = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      await update(ref(db, `rooms/${currentRoom}`), {
+        state: "waiting",
+        currentQuestion: 1,
+        correctAnswer: null
+      });
+    };
+
+    window.openAnswers = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      const snap = await get(ref(db, `rooms/${currentRoom}/players`));
+      const players = snap.val() || {};
+
+      for (const uid in players) {
+        await update(ref(db, `rooms/${currentRoom}/players/${uid}`), {
+          answer: null,
+          lastResult: null
+        });
+      }
+
+      await update(ref(db, `rooms/${currentRoom}`), {
+        state: "answering",
+        correctAnswer: null
+      });
+    };
+
+    window.closeAnswers = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      await update(ref(db, `rooms/${currentRoom}`), {
+        state: "closed"
+      });
+    };
+
+    window.setCorrect = async (option) => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      const roomRef = ref(db, `rooms/${currentRoom}`);
+      const snap = await get(roomRef);
+      const data = snap.val();
+
+      const players = data.players || {};
+
+      for (const uid in players) {
+        const player = players[uid];
+        const isCorrect = player.answer === option;
+
+        await update(ref(db, `rooms/${currentRoom}/players/${uid}`), {
+          score: (player.score || 0) + (isCorrect ? 1 : 0),
+          lastResult: isCorrect ? "correct" : "wrong"
+        });
+      }
+
+      await update(roomRef, {
+        correctAnswer: option,
+        state: "result"
+      });
+    };
+
+    window.nextQuestion = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      const snap = await get(ref(db, `rooms/${currentRoom}`));
+      const data = snap.val();
+
+      const next = (data.currentQuestion || 1) + 1;
+
+      if (next > 10) {
+        await update(ref(db, `rooms/${currentRoom}`), {
+          state: "finished"
+        });
+        return;
+      }
+
+      await update(ref(db, `rooms/${currentRoom}`), {
+        currentQuestion: next,
+        state: "waiting",
+        correctAnswer: null
+      });
+    };
+
+    window.finishGame = async () => {
+      if (!currentRoom) return alert("Carregue uma sala primeiro.");
+
+      await update(ref(db, `rooms/${currentRoom}`), {
+        state: "finished"
+      });
+    };
+
+    function listenRoom() {
+      document.getElementById("room-info").innerText = `Sala atual: ${currentRoom}`;
+
+      const roomRef = ref(db, `rooms/${currentRoom}`);
+
+      onValue(roomRef, (snap) => {
+        const data = snap.val();
+
+        if (!data) return;
+
+        document.getElementById("room-info").innerText =
+          `Sala: ${currentRoom} | Estado: ${data.state} | Pergunta: ${data.currentQuestion}/10`;
+
+        renderPlayers(data.players || {});
+      });
+    }
+
+    function renderPlayers(players) {
+      const list = Object.values(players)
+        .sort((a, b) => (b.score || 0) - (a.score || 0));
+
+      document.getElementById("players").innerHTML = list
+        .map((p, index) => `
+          <div class="rank-item">
+            <span>
+              ${index + 1}. ${p.name}
+              ${p.answer ? `<small> respondeu ${p.answer}</small>` : `<small> sem resposta</small>`}
+            </span>
+            <strong>${p.score || 0}</strong>
+          </div>
+        `)
+        .join("");
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jogo do Milhão</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <button class="admin-link" onclick="adminLogin()">ADM</button>
+
+  <main class="center">
+    <div class="card">
+      <h1>Jogo do Milhão</h1>
+      <p>Entre na sala para participar</p>
+
+      <input id="name" placeholder="Seu nome" />
+      <input id="room" placeholder="Código da sala" />
+
+      <button class="primary" onclick="enterRoom()">Entrar</button>
+
+      <p id="error" class="error"></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import { db, ref, get, set } from "./firebase-config.js";
+
+    window.enterRoom = async () => {
+      const name = document.getElementById("name").value.trim();
+      const room = document.getElementById("room").value.trim().toUpperCase();
+      const error = document.getElementById("error");
+
+      if (!name || !room) {
+        error.innerText = "Preencha nome e código da sala.";
+        return;
+      }
+
+      const roomSnap = await get(ref(db, `rooms/${room}`));
+
+      if (!roomSnap.exists()) {
+        error.innerText = "Essa sala não existe.";
+        return;
+      }
+
+      const uid = crypto.randomUUID();
+
+      await set(ref(db, `rooms/${room}/players/${uid}`), {
+        name,
+        score: 0,
+        answer: null,
+        lastResult: null
+      });
+
+      localStorage.setItem("jdm_room", room);
+      localStorage.setItem("jdm_uid", uid);
+
+      window.location.href = "game.html";
+    };
+
+    window.adminLogin = () => {
+      const pass = prompt("Senha ADM:");
+
+      if (pass === "1234") {
+        window.location.href = "admin.html";
+      } else if (pass !== null) {
+        alert("Senha incorreta.");
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jogador - Jogo do Milhão</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game">
+    <section class="top-card">
+      <h1>Jogo do Milhão</h1>
+      <h2 id="question">Pergunta 1</h2>
+      <p id="status">Aguardando o ADM...</p>
+    </section>
+
+    <section id="answers" class="answers">
+      <button onclick="sendAnswer('A')">A</button>
+      <button onclick="sendAnswer('B')">B</button>
+      <button onclick="sendAnswer('C')">C</button>
+      <button onclick="sendAnswer('D')">D</button>
+    </section>
+
+    <section class="leaderboard">
+      <h2>Ranking</h2>
+      <div id="leaderboard"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { db, ref, update, onValue } from "./firebase-config.js";
+
+    const room = localStorage.getItem("jdm_room");
+    const uid = localStorage.getItem("jdm_uid");
+
+    if (!room || !uid) {
+      window.location.href = "index.html";
+    }
+
+    let currentState = "waiting";
+    let alreadyAnswered = false;
+
+    const roomRef = ref(db, `rooms/${room}`);
+
+    onValue(roomRef, (snap) => {
+      const data = snap.val();
+
+      if (!data) {
+        alert("Sala encerrada.");
+        window.location.href = "index.html";
+        return;
+      }
+
+      currentState = data.state;
+
+      document.getElementById("question").innerText =
+        `Pergunta ${data.currentQuestion || 1} de 10`;
+
+      const answers = document.getElementById("answers");
+      const status = document.getElementById("status");
+
+      const player = data.players?.[uid];
+
+      if (!player) {
+        alert("Você saiu da sala.");
+        window.location.href = "index.html";
+        return;
+      }
+
+      alreadyAnswered = !!player.answer;
+
+      if (data.state === "waiting") {
+        answers.style.display = "none";
+        status.innerText = "Aguardando o ADM liberar a pergunta...";
+      }
+
+      if (data.state === "answering") {
+        answers.style.display = "grid";
+        status.innerText = player.answer
+          ? `Resposta enviada: ${player.answer}`
+          : "Escolha sua resposta!";
+      }
+
+      if (data.state === "closed") {
+        answers.style.display = "none";
+        status.innerText = "Respostas fechadas. Aguardando resultado...";
+      }
+
+      if (data.state === "result") {
+        answers.style.display = "none";
+
+        if (player.lastResult === "correct") {
+          status.innerText = "✅ Você acertou!";
+        } else if (player.lastResult === "wrong") {
+          status.innerText = "❌ Você errou!";
+        } else {
+          status.innerText = "Resultado divulgado.";
+        }
+      }
+
+      if (data.state === "finished") {
+        answers.style.display = "none";
+        status.innerText = "🏆 Jogo encerrado!";
+      }
+
+      renderLeaderboard(data.players || {});
+    });
+
+    window.sendAnswer = async (option) => {
+      if (currentState !== "answering") {
+        alert("Ainda não pode responder.");
+        return;
+      }
+
+      if (alreadyAnswered) {
+        alert("Você já respondeu.");
+        return;
+      }
+
+      await update(ref(db, `rooms/${room}/players/${uid}`), {
+        answer: option
+      });
+    };
+
+    function renderLeaderboard(players) {
+      const list = Object.values(players)
+        .sort((a, b) => (b.score || 0) - (a.score || 0));
+
+      document.getElementById("leaderboard").innerHTML = list
+        .map((p, index) => `
+          <div class="rank-item">
+            <span>${index + 1}. ${p.name}</span>
+            <strong>${p.score || 0}</strong>
+          </div>
+        `)
+        .join("");
+    }
+  </script>
+</body>
+</html>
